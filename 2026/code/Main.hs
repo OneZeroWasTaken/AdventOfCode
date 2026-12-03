@@ -2,6 +2,7 @@ module Main where
 
 import Day01 as D1
 import Day02 as D2
+import Day03 as D3
 import System.Environment (getArgs)
 import System.Process (callCommand)
 
@@ -16,6 +17,7 @@ runDay args = do
   case args of
     ["1"] -> D1.main
     ["2"] -> D2.main
+    ["3"] -> D3.main
     [] -> do
       putStrLn "Enter day to run"
       s <- getLine

@@ -1,7 +1,6 @@
 module Day02 where
 
 import Data.List
-import Data.Maybe
 
 main :: IO ()
 main = do
