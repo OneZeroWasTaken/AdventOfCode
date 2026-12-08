@@ -6,6 +6,8 @@ import Day03 as D3
 import Day04 as D4
 import Day05 as D5
 import Day06 as D6
+import Day07 as D7
+import Day08 as D8
 import System.Environment (getArgs)
 import System.Process (callCommand)
 
@@ -24,6 +26,8 @@ runDay args = do
     ["4"] -> D4.main
     ["5"] -> D5.main
     ["6"] -> D6.main
+    ["7"] -> D7.main
+    ["8"] -> D8.main
     [] -> do
       putStrLn "Enter day to run"
       s <- getLine
