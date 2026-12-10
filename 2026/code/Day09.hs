@@ -2,39 +2,70 @@ module Day09 where
 
 import Data.List
 import Data.Map qualified as M
+import Data.Set qualified as S
 import Data.Maybe
+import Control.Monad
+
+type Motherboard = M.Map (Int, Int) Char
 
 main :: IO ()
 main = do
   l <- lines <$> readFile "inputs/input09.txt"
 
   let mb = parseMainboard l
-  putStrLn $ "Part 1: " ++ show (printTime $ inferAll mb)
-  putStrLn $ "Part 2: " ++ show ()
+  let mb' = fromJust $ inferAll mb
+  putStrLn $ "Part 1: " ++ show (printTime mb')
+  putStrLn $ "Part 2: " ++ show (printTime $ fromJust $ solve mb' (unsolved mb') "|-F7LJ")
 
-printTime :: M.Map (Int, Int) Char -> Int
+unsolved :: Motherboard -> [(Int, Int)]
+unsolved = M.keys . M.filter (== '.')
+
+createsLoop :: S.Set (Int, Int) -> (Int, Int) -> Motherboard -> Maybe Motherboard
+createsLoop visited c mb | null new && S.size visited' == M.size mb = Just mb
+                         | null new = Nothing
+                         | any ((== '.') . (mb M.!)) new = Just mb
+                         | otherwise = createsLoop visited' (head new) mb
+  where
+    visited' = c `S.insert` visited
+    new = filter (`S.notMember` visited') $ map (c <+>) (neighborDeltas (mb M.! c))
+
+solve :: Motherboard -> [(Int, Int)] -> String -> Maybe Motherboard
+solve mb [] _ = Just mb
+solve mb _ [] = Nothing
+solve mb (c : cs) (t : ts) = case inferAll (M.insert c t mb) >>= createsLoop S.empty c of
+  Nothing -> solve mb (c : cs) ts
+  Just mb' -> case solve mb' (unsolved mb') "|-F7LJ" of
+    Nothing -> solve mb (c : cs) ts
+    result -> result
+
+printTime :: Motherboard -> Int
 printTime mb = sum [(1 + y + x * 1000) * base c | ((x, y), c) <- M.toList mb]
   where
     base c = fromJust $ lookup c (zip "|-F7LJ." [2, 3, 5, 7, 11, 13, 0])
 
-inferAll :: M.Map (Int, Int) Char -> M.Map (Int, Int) Char
-inferAll mb = let mb' = inferMap mb in if mb' == mb then mb else inferAll mb'
+inferAll :: Motherboard -> Maybe Motherboard
+inferAll mb = inferMap mb >>= \mb' -> if mb' == mb then return mb else inferAll mb'
 
-inferMap :: M.Map (Int, Int) Char -> M.Map (Int, Int) Char
-inferMap mb = foldl infer mb (M.keys mb)
+inferMap :: Motherboard -> Maybe Motherboard
+inferMap mb = foldM infer mb (M.keys mb)
 
-infer :: M.Map (Int, Int) Char -> (Int, Int) -> M.Map (Int, Int) Char
+infer :: Motherboard -> (Int, Int) -> Maybe Motherboard
 infer mb c
-  | t /= '.' = mb
+  -- Something points outside
+  | t /= '.' && any (not . (`M.member` mb) . (c <+>)) (neighborDeltas t) = Nothing
+  -- Neighbor is pointing into c in wrong direction
+  | t /= '.' && null dotNs && length alignedNcds /= 2 = Nothing
+  | t /= '.' = Just mb
   -- Corners
-  | length nds == 2 = M.insert c (invNeighborDeltas nds) mb
+  | length nds == 2 = Just $ M.insert c (invNeighborDeltas nds) mb
   -- Two neighbors pointing towards c
-  | length alignedNcds == 2 = M.insert c (invNeighborDeltas (map fst alignedNcds)) mb
+  | length alignedNcds == 2 = Just $ M.insert c (invNeighborDeltas (map fst alignedNcds)) mb
   -- One neighbor pointing towards c and exactly one '.'
-  | length alignedNcds == 1 && length dotNs == 1 = M.insert c (invNeighborDeltas (sort (fst (head alignedNcds) : dotNs))) mb
+  | length alignedNcds == 1 && length dotNs == 1 = Just $ M.insert c (invNeighborDeltas (sort (fst (head alignedNcds) : dotNs))) mb
   -- Corners inside: only two '.', others missaligned
-  | length dotNs == 2 && null alignedNcds = M.insert c (invNeighborDeltas dotNs) mb
-  | otherwise = mb
+  | length dotNs == 2 && null alignedNcds = Just $ M.insert c (invNeighborDeltas dotNs) mb
+  | length alignedNcds >= 3 = Nothing
+  | otherwise = Just mb
   where
     t = mb M.! c
     nds = filter (\d -> M.member (c <+> d) mb) (neighborDeltas t)
@@ -44,7 +75,7 @@ infer mb c
     alignedNcds = filter (\(d, k) -> any ((== (0, 0)) . (d <+>)) (neighborDeltas k)) ncds
     dotNs = filter (\d -> mb M.! (c <+> d) == '.') nds
 
-parseMainboard :: [String] -> M.Map (Int, Int) Char
+parseMainboard :: [String] -> Motherboard
 parseMainboard mb = M.fromList [((c, r), ch) | (r, row) <- zip [0 ..] mb, (c, ch) <- zip [0 ..] row, ch /= '#']
 
 neighborDeltas :: Char -> [(Int, Int)]
@@ -63,7 +94,7 @@ invNeighborDeltas ds = fromJust $ lookup ds (map (\k -> (neighborDeltas k, k)) "
 (<+>) :: (Int, Int) -> (Int, Int) -> (Int, Int)
 (x1, y1) <+> (x2, y2) = (x1 + x2, y1 + y2)
 
-prettyPrint :: M.Map (Int, Int) Char -> [String]
+prettyPrint :: Motherboard -> [String]
 prettyPrint mb = [[M.findWithDefault '#' (c, r) mb | c <- [0 .. maxC]] | r <- [0 .. maxR]]
   where
     keys = M.keys mb
