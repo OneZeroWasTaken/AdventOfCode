@@ -5,6 +5,7 @@ import Data.Map qualified as M
 import Data.Set qualified as S
 import Data.Maybe
 import Control.Monad
+import Algorithm.Search
 
 type Motherboard = M.Map (Int, Int) Char
 
@@ -12,13 +13,54 @@ main :: IO ()
 main = do
   l <- lines <$> readFile "inputs/input09.txt"
 
-  let mb = parseMainboard l
-  let mb' = fromJust $ inferAll mb
-  putStrLn $ "Part 1: " ++ show (printTime mb')
-  putStrLn $ "Part 2: " ++ show (printTime $ fromJust $ solve mb' (unsolved mb') "|-F7LJ")
+  let mb = fromJust $ inferAll $ parseMainboard l
+  putStrLn $ "Part 1: " ++ show (printTime mb)
+  putStrLn $ "Part 0: " ++ show (unsolved mb)
+  --putStrLn $ "Part 0: " ++ show (map (validOptions mb) (unsolved mb))
+  let g = graph mb
+  let s = fst $ M.elemAt 0 g
+  putStrLn $ "Graph : " ++ show (g)
+  putStrLn $ "Edges : " ++ show (length $ concat $ M.elems g)
+  putStrLn $ "Part 0: " ++ show (last $ fromJust $ longestPath (M.size mb) g s)
+  --let us = unsolved mb
+  --putStrLn $ "Part 2: " ++ show (printTime $ fromJust $ solve mb us (validOptions mb $ head us))
+
+longestPath :: Int -> M.Map (Int, Int) [((Int, Int), Int)] -> (Int, Int) -> Maybe [([(Int, Int)], S.Set (Int, Int), Int)]
+longestPath n g s = dfs (neighbors g) isComplete ([s], S.singleton s, 1)
+  where
+    isComplete (path, set, k) = length path == M.size g && k == n
+
+neighbors :: M.Map (Int, Int) [((Int, Int), Int)] -> ([(Int, Int)], S.Set (Int, Int), Int) -> [([(Int, Int)], S.Set (Int, Int), Int)]
+neighbors g (path, set, k) = [(n : path, S.insert n set, k + k') | (n, k') <- (g M.! head path), n `S.notMember` set]
+
+graph :: Motherboard -> M.Map (Int, Int) [((Int, Int), Int)]
+graph mb = foldr (\c m -> M.insert c (reverse $ nubBy (\a b -> fst a == fst b) $ sortOn (negate . snd) $ dots c) m) M.empty (unsolved mb)
+ where
+  dots :: (Int, Int) -> [((Int, Int), Int)]
+  dots c = map (toDot mb (c, 0)) $ filter (\k -> k `M.member` mb && any ((== c) . (k <+>)) (neighborDeltas $ mb M.! k)) $ map (<+> c) (neighborDeltas '.')
+
+toDot :: Motherboard -> ((Int, Int), Int) -> (Int, Int) -> ((Int, Int), Int)
+toDot mb (lst, n) c | t == '.' = (c, n + 1)
+                    | otherwise = toDot mb (c, n + 1) next
+  where
+    t = mb M.! c
+    [next] = filter (/= lst) $ map (<+> c) (neighborDeltas t)
 
 unsolved :: Motherboard -> [(Int, Int)]
-unsolved = M.keys . M.filter (== '.')
+unsolved mb = sortOn (length . validOptions mb) . M.keys . M.filter (== '.') $ mb
+
+validOptions :: Motherboard -> (Int, Int) -> [Char]
+validOptions mb c = filter fits "|-F7LJ"
+ where
+  fits t = all (fitsNeighbor t) (neighborDeltas '.')
+  fitsNeighbor t d =
+    let connects = d `elem` neighborDeltas t
+        (dx, dy) = d
+        pointsBack = (-dx, -dy)
+     in case M.lookup (c <+> d) mb of
+          Nothing -> not connects
+          Just '.' -> True
+          Just k -> connects == (pointsBack `elem` neighborDeltas k)
 
 createsLoop :: S.Set (Int, Int) -> (Int, Int) -> Motherboard -> Maybe Motherboard
 createsLoop visited c mb | null new && S.size visited' == M.size mb = Just mb
@@ -34,7 +76,7 @@ solve mb [] _ = Just mb
 solve mb _ [] = Nothing
 solve mb (c : cs) (t : ts) = case inferAll (M.insert c t mb) >>= createsLoop S.empty c of
   Nothing -> solve mb (c : cs) ts
-  Just mb' -> case solve mb' (unsolved mb') "|-F7LJ" of
+  Just mb' -> let us = unsolved mb' in case solve mb' us (validOptions mb' $ head us) of
     Nothing -> solve mb (c : cs) ts
     result -> result
 
