@@ -1,6 +1,7 @@
 module Day09 where
 
 import Data.List
+import Data.Tuple
 import Data.Map qualified as M
 import Data.Set qualified as S
 import Data.Maybe
@@ -11,27 +12,92 @@ type Motherboard = M.Map (Int, Int) Char
 
 main :: IO ()
 main = do
-  l <- lines <$> readFile "inputs/input09.txt"
+  l <- lines <$> readFile "inputs/input09test.txt"
 
   let mb = fromJust $ inferAll $ parseMainboard l
   putStrLn $ "Part 1: " ++ show (printTime mb)
-  putStrLn $ "Part 0: " ++ show (unsolved mb)
+  --putStrLn $ "Part 0: " ++ show (unsolved mb)
   --putStrLn $ "Part 0: " ++ show (map (validOptions mb) (unsolved mb))
-  let g = graph mb
-  let s = fst $ M.elemAt 0 g
-  putStrLn $ "Graph : " ++ show (g)
-  putStrLn $ "Edges : " ++ show (length $ concat $ M.elems g)
-  putStrLn $ "Part 0: " ++ show (last $ fromJust $ longestPath (M.size mb) g s)
-  --let us = unsolved mb
-  --putStrLn $ "Part 2: " ++ show (printTime $ fromJust $ solve mb us (validOptions mb $ head us))
+  -- Nodes: 1769
+  --        762
+  --        402
+  let (prMb, tooHard) = setHardClusters (setEasyClusters mb)
+  let prG = graph prMb
+  let s = fst $ M.elemAt 0 prG
+  putStrLn $ "Edges : " ++ show (length $ concat $ M.elems prG)
+  putStrLn $ "Nodes : " ++ show (length $ M.keys prG)
+  let cls = sortOn length $ clusters prG (M.keys prG)
+  putStrLn $ "Clust : " ++ show (zip (cls) $ map (clusterEnds prG) cls)
+  --putStrLn $ "Clust : " ++ show (tooHard)
+  --let lp = exhaustiveLongest prG [(6,9),(7,9),(7,10),(6,10)] (21,12) (4,30)
+  --putStrLn $ "Clust : " ++ show (setCluster prMb lp)
+  --putStrLn $ "combined " ++ show (map (length . clusterEnds prG) $ map (++ [(22,94),(22,95),(22,93),(23,93)]) cls)
+  putStrLn $ "Clust : " ++ concatMap ('\n' :) (prettyPrint prMb)
+  --putStrLn $ "Part 0: " ++ show (last $ fromJust $ longestPath (M.size prMb) prG s)
+  --let us = unsolved prMb
+  --putStrLn $ "Part 2: " ++ show (printTime $ fromJust $ solve prMb us (validOptions prMb $ head us))
 
-longestPath :: Int -> M.Map (Int, Int) [((Int, Int), Int)] -> (Int, Int) -> Maybe [([(Int, Int)], S.Set (Int, Int), Int)]
-longestPath n g s = dfs (neighbors g) isComplete ([s], S.singleton s, 1)
+setHardClusters :: Motherboard -> (Motherboard, [([(Int, Int)], [(Int, Int)])])
+setHardClusters mb = (foldl setCluster mb lps, [])
+ where
+  g = graph mb
+  cls = clusters g (M.keys g)
+  clPs = sortOn length [ cl1 ++ cl2 | cl1 <- cls, cl2 <- cls, cl1 /= cl2 ]
+  (hardCls) = filter ((== 2) . length . fst) $ zip (map (clusterEnds g) clPs) clPs
+  lps = map (\([s, e], cs) -> exhaustiveLongest g cs s e) hardCls
+
+setEasyClusters :: Motherboard -> Motherboard
+setEasyClusters mb = foldl setCluster mb lps
+ where
+  g = graph mb
+  cls = sortOn length $ clusters g (M.keys g)
+  easyCls = filter ((== 2) . length . fst) $ zip (map (clusterEnds g) cls) cls
+  lps = map (\([s, e], cs) -> exhaustiveLongest g cs s e) easyCls
+
+setCluster :: Motherboard -> ([(Int, Int)], Int) -> Motherboard
+setCluster mb' (p, _) = fill mb' (init $ tail p)
+ where
+  fill mb [] = mb
+  fill mb [c] = M.insert c (head $ validOptions mb c) mb
+  fill mb (c : d : cs) | length vo == 1 = fill (M.insert c (head vo) mb) (d : cs)
+                       | otherwise = fill (M.insert c t mb) (d : cs)
+   where
+    vo = validOptions mb c
+    inn = common $ concatMap neighborDeltas vo
+    out = (-fst c, -snd c) <+> d
+    t = invNeighborDeltas (sort [inn, out])
+
+common :: Ord a => [a] -> a
+common = head . last . sortOn length . group . sort
+
+exhaustiveLongest :: M.Map (Int, Int) [((Int, Int), Int)] -> [(Int, Int)] -> (Int, Int) -> (Int, Int) -> ([(Int, Int)], Int)
+exhaustiveLongest g cs s e = exh ([s], 0)
+ where
+  allowed = s : e : cs
+  exh (p, k) | null aNs = (p, k) 
+             | length p > 1 && head p == e = (p, k)
+             | otherwise = swap $ maximum $ map swap (map exh aNs)
+   where
+    ns = neighbors g (p, k)
+    aNs = filter (\(e : _, _) -> e `elem` allowed) ns
+
+clusterEnds :: M.Map (Int, Int) [((Int, Int), Int)] -> [(Int, Int)] -> [(Int, Int)]
+clusterEnds g cl = nub (map fst $ concatMap (g M.!) cl) \\ cl
+
+clusters :: M.Map (Int, Int) [((Int, Int), Int)] -> [(Int, Int)] -> [[(Int, Int)]]
+clusters _ [] = []
+clusters g (c : cs) = let cl = flood g [] c in cl : clusters g (cs \\ cl)
+
+flood :: M.Map (Int, Int) [((Int, Int), Int)] -> [(Int, Int)] -> (Int, Int) -> [(Int, Int)]
+flood g acc c = nub $ foldl (\acc c -> flood g (c : acc) c) acc $ (map fst $ filter ((== 1) . snd) (g M.! c)) \\ acc
+
+longestPath :: Int -> M.Map (Int, Int) [((Int, Int), Int)] -> (Int, Int) -> Maybe [([(Int, Int)], Int)]
+longestPath n g s = dfs (neighbors g) isComplete ([s], 1)
   where
-    isComplete (path, set, k) = length path == M.size g && k == n
+    isComplete (path, k) = length path == M.size g && k == n
 
-neighbors :: M.Map (Int, Int) [((Int, Int), Int)] -> ([(Int, Int)], S.Set (Int, Int), Int) -> [([(Int, Int)], S.Set (Int, Int), Int)]
-neighbors g (path, set, k) = [(n : path, S.insert n set, k + k') | (n, k') <- (g M.! head path), n `S.notMember` set]
+neighbors :: M.Map (Int, Int) [((Int, Int), Int)] -> ([(Int, Int)], Int) -> [([(Int, Int)], Int)]
+neighbors g (path, k) = [(n : path, k + k') | (n, k') <- (g M.! head path), n `notElem` path]
 
 graph :: Motherboard -> M.Map (Int, Int) [((Int, Int), Int)]
 graph mb = foldr (\c m -> M.insert c (reverse $ nubBy (\a b -> fst a == fst b) $ sortOn (negate . snd) $ dots c) m) M.empty (unsolved mb)
